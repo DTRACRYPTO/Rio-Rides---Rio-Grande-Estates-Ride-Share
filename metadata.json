@@ -1,0 +1,6 @@
+{
+  "name": "Rio Rides",
+  "description": "Real-time rideshare, delivery, and driver scheduling for Veguita, NM, Rio Grande Estates, Belen, and Albuquerque.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile for Rio Rides riders and drivers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 45000 },
+        "role": { "type": "string", "enum": ["rider", "driver"] },
+        "phone": { "type": "string", "maxLength": 32 },
+        "phoneVerified": { "type": "boolean" },
+        "phoneVerifiedAt": { "type": "string", "maxLength": 64 },
+        "tosAccepted": { "type": "boolean" },
+        "tosVersion": { "type": "string", "maxLength": 64 },
+        "tosAcceptedAt": { "type": "string", "maxLength": 64 },
+        "preferredPayment": { "type": "string", "enum": ["paypal", "cashapp", "cash_stripe_deposit", "stripe_card", "stripe_recurring"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "DriverProfile": {
+      "title": "DriverProfile",
+      "description": "Public directory profile for an active Rio Rides driver serving Veguita, Belen, and Albuquerque.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "vehicleModel": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "vehiclePlate": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "avatarUrl": { "type": "string", "maxLength": 45000 },
+        "homeZone": { "type": "string", "enum": ["veguita", "belen", "albuquerque"] },
+        "ratingAvg": { "type": "number" },
+        "ratingCount": { "type": "integer" },
+        "isOnline": { "type": "boolean" },
+        "currentLat": { "type": "number" },
+        "currentLng": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "name", "vehicleModel", "vehiclePlate", "homeZone", "ratingAvg", "ratingCount", "isOnline", "currentLat", "currentLng", "updatedAt"]
+    },
+    "DriverSchedule": {
+      "title": "DriverSchedule",
+      "description": "Driver availability slot for scheduled pickups in Veguita, Rio Grande Estates, Belen, and Albuquerque.",
+      "type": "object",
+      "properties": {
+        "scheduleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "zone": { "type": "string", "enum": ["veguita", "belen", "albuquerque", "all"] },
+        "dateStr": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "startTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "endTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "seatsAvailable": { "type": "integer" },
+        "isRecurring": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["open", "booked", "cancelled"] },
+        "notes": { "type": "string", "maxLength": 280 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scheduleId", "driverId", "driverName", "zone", "dateStr", "startTime", "endTime", "seatsAvailable", "isRecurring", "status", "createdAt", "updatedAt"]
+    },
+    "Ride": {
+      "title": "Ride",
+      "description": "Ride or delivery booking with exact Veguita/Belen/Albuquerque pricing, driver tip, payment verification, refunds, and live GPS status.",
+      "type": "object",
+      "properties": {
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "riderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "riderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "riderPhotoUrl": { "type": "string", "maxLength": 45000 },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 120 },
+        "serviceType": { "type": "string", "enum": ["ride", "delivery"] },
+        "zone": { "type": "string", "enum": ["veguita", "belen", "albuquerque"] },
+        "pickupAddress": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "pickupLat": { "type": "number" },
+        "pickupLng": { "type": "number" },
+        "dropoffAddress": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "dropoffLat": { "type": "number" },
+        "dropoffLng": { "type": "number" },
+        "passengers": { "type": "integer" },
+        "baseFare": { "type": "number" },
+        "extraPassengerFee": { "type": "number" },
+        "tipAmount": { "type": "number" },
+        "totalFare": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["paypal", "cashapp", "cash_stripe_deposit", "stripe_card", "stripe_recurring"] },
+        "depositAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "deposit_secured", "paid"] },
+        "paymentReference": { "type": "string", "maxLength": 200 },
+        "scheduledFor": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["requested", "accepted", "en_route", "arrived", "in_progress", "completed", "cancelled"] },
+        "driverLat": { "type": "number" },
+        "driverLng": { "type": "number" },
+        "rated": { "type": "boolean" },
+        "splitEnabled": { "type": "boolean" },
+        "splitCode": { "type": "string", "maxLength": 32 },
+        "splitCount": { "type": "integer" },
+        "perPersonShare": { "type": "number" },
+        "refundStatus": { "type": "string", "enum": ["none", "requested", "refunded", "partial_refunded", "declined"] },
+        "refundAmount": { "type": "number" },
+        "refundReason": { "type": "string", "maxLength": 400 },
+        "refundReference": { "type": "string", "maxLength": 200 },
+        "refundedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rideId", "riderId", "riderName", "serviceType", "zone", "pickupAddress", "pickupLat", "pickupLng", "dropoffAddress", "dropoffLat", "dropoffLng", "passengers", "baseFare", "extraPassengerFee", "tipAmount", "totalFare", "paymentMethod", "depositAmount", "paymentStatus", "status", "rated", "createdAt", "updatedAt"]
+    },
+    "RefundRecord": {
+      "title": "RefundRecord",
+      "description": "Audit log for passenger refund requests and driver-issued refunds.",
+      "type": "object",
+      "properties": {
+        "refundId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "riderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "riderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amountRequested": { "type": "number" },
+        "amountRefunded": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["paypal", "cashapp", "cash_stripe_deposit", "stripe_card", "stripe_recurring"] },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["requested", "refunded", "partial_refunded", "declined"] },
+        "refundReference": { "type": "string", "maxLength": 200 },
+        "processedBy": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refundId", "rideId", "riderId", "riderName", "amountRequested", "amountRefunded", "paymentMethod", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "SplitInvite": {
+      "title": "SplitInvite",
+      "description": "Shareable invite link record allowing co-riders to join and pay their split fare portion.",
+      "type": "object",
+      "properties": {
+        "splitCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "zone": { "type": "string", "enum": ["veguita", "belen", "albuquerque"] },
+        "pickupAddress": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "dropoffAddress": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "passengers": { "type": "integer" },
+        "splitCount": { "type": "integer" },
+        "totalFare": { "type": "number" },
+        "perPersonShare": { "type": "number" },
+        "joinedCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["splitCode", "rideId", "organizerId", "organizerName", "zone", "pickupAddress", "dropoffAddress", "passengers", "splitCount", "totalFare", "perPersonShare", "joinedCount", "status", "createdAt", "updatedAt"]
+    },
+    "SplitShare": {
+      "title": "SplitShare",
+      "description": "Individual rider portion and payment status for a split-fare ride.",
+      "type": "object",
+      "properties": {
+        "shareId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "splitCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "riderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amountOwed": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["paypal", "cashapp", "cash_stripe_deposit", "stripe_card", "stripe_recurring"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid"] },
+        "paymentReference": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shareId", "rideId", "splitCode", "organizerId", "userId", "riderName", "amountOwed", "paymentMethod", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "EncryptedMessage": {
+      "title": "EncryptedMessage",
+      "description": "Client-side AES-GCM encrypted expiring message scoped to a single ride.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ciphertext": { "type": "string", "minLength": 4, "maxLength": 4000 },
+        "iv": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "ttlSeconds": { "type": "integer" },
+        "expiresAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "rideId", "senderId", "senderName", "ciphertext", "iv", "ttlSeconds", "expiresAtMs", "createdAt"]
+    },
+    "DriverRating": {
+      "title": "DriverRating",
+      "description": "Rider rating and optional post-ride tip feedback for a completed Rio Rides trip.",
+      "type": "object",
+      "properties": {
+        "ratingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "riderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stars": { "type": "integer" },
+        "tags": { "type": "array" },
+        "comment": { "type": "string", "maxLength": 500 },
+        "extraTipAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ratingId", "rideId", "riderId", "driverId", "stars", "tags", "extraTipAmount", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents isolated per authenticated UID."
+    },
+    "/drivers/{driverId}": {
+      "schema": { "$ref": "#/entities/DriverProfile" },
+      "description": "Public driver availability, vehicle metadata, and rating summary."
+    },
+    "/driverSchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/DriverSchedule" },
+      "description": "Driver shift and scheduled pickup windows."
+    },
+    "/rides/{rideId}": {
+      "schema": { "$ref": "#/entities/Ride" },
+      "description": "Active, scheduled, and completed ride/delivery bookings."
+    },
+    "/rides/{rideId}/splitShares/{shareId}": {
+      "schema": { "$ref": "#/entities/SplitShare" },
+      "description": "Per-rider split fare portions and payment statuses for a shared ride."
+    },
+    "/rides/{rideId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/EncryptedMessage" },
+      "description": "AES-GCM encrypted expiring messages between rider and driver for a ride."
+    },
+    "/splitInvites/{splitCode}": {
+      "schema": { "$ref": "#/entities/SplitInvite" },
+      "description": "Invite link lookup documents keyed by unguessable splitCode."
+    },
+    "/ratings/{ratingId}": {
+      "schema": { "$ref": "#/entities/DriverRating" },
+      "description": "Verified rider ratings and post-trip driver tip feedback."
+    },
+    "/refunds/{refundId}": {
+      "schema": { "$ref": "#/entities/RefundRecord" },
+      "description": "Audit records for passenger refund requests and driver-issued refunds."
+    }
+  }
+}

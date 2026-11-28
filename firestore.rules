@@ -1,0 +1,564 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'cynthiapustelak3@gmail.com'
+      );
+    }
+
+    function isSafeImageOrUrl(val) {
+      return val is string && (
+        val == '' || (
+          val.size() <= 45000 && (
+            val.matches('^https://[^\\s]+$') ||
+            val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+          )
+        )
+      );
+    }
+
+    // Validation helpers
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'role', 'phone',
+          'phoneVerified', 'phoneVerifiedAt', 'tosAccepted', 'tosVersion',
+          'tosAcceptedAt', 'preferredPayment', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('photoURL' in data) || isSafeImageOrUrl(data.photoURL))
+        && data.role in ['rider', 'driver']
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('phoneVerified' in data) || data.phoneVerified is bool)
+        && (!('phoneVerifiedAt' in data) || (data.phoneVerifiedAt is string && data.phoneVerifiedAt.size() <= 64))
+        && (!('tosAccepted' in data) || data.tosAccepted is bool)
+        && (!('tosVersion' in data) || (data.tosVersion is string && data.tosVersion.size() <= 64))
+        && (!('tosAcceptedAt' in data) || (data.tosAcceptedAt is string && data.tosAcceptedAt.size() <= 64))
+        && (!('preferredPayment' in data) || data.preferredPayment in ['paypal', 'cashapp', 'cash_stripe_deposit', 'stripe_card', 'stripe_recurring'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverProfile(data) {
+      return data.keys().hasAll(['driverId', 'name', 'vehicleModel', 'vehiclePlate', 'homeZone', 'ratingAvg', 'ratingCount', 'isOnline', 'currentLat', 'currentLng', 'updatedAt'])
+        && data.keys().hasOnly(['driverId', 'name', 'vehicleModel', 'vehiclePlate', 'avatarUrl', 'homeZone', 'ratingAvg', 'ratingCount', 'isOnline', 'currentLat', 'currentLng', 'updatedAt'])
+        && isValidId(data.driverId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.vehicleModel is string && data.vehicleModel.size() >= 2 && data.vehicleModel.size() <= 100
+        && data.vehiclePlate is string && data.vehiclePlate.size() >= 2 && data.vehiclePlate.size() <= 20
+        && (!('avatarUrl' in data) || isSafeImageOrUrl(data.avatarUrl))
+        && data.homeZone in ['veguita', 'belen', 'albuquerque']
+        && data.ratingAvg is number && data.ratingAvg >= 0 && data.ratingAvg <= 5
+        && data.ratingCount is int && data.ratingCount >= 0
+        && data.isOnline is bool
+        && data.currentLat is number && data.currentLat >= -90 && data.currentLat <= 90
+        && data.currentLng is number && data.currentLng >= -180 && data.currentLng <= 180
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverSchedule(data) {
+      return data.keys().hasAll(['scheduleId', 'driverId', 'driverName', 'zone', 'dateStr', 'startTime', 'endTime', 'seatsAvailable', 'isRecurring', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['scheduleId', 'driverId', 'driverName', 'zone', 'dateStr', 'startTime', 'endTime', 'seatsAvailable', 'isRecurring', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.scheduleId)
+        && isValidId(data.driverId)
+        && data.driverName is string && data.driverName.size() >= 1 && data.driverName.size() <= 120
+        && data.zone in ['veguita', 'belen', 'albuquerque', 'all']
+        && data.dateStr is string && data.dateStr.size() == 10 && data.dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 10
+        && data.endTime is string && data.endTime.size() >= 4 && data.endTime.size() <= 10
+        && data.seatsAvailable is int && data.seatsAvailable >= 1 && data.seatsAvailable <= 8
+        && data.isRecurring is bool
+        && data.status in ['open', 'booked', 'cancelled']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 280))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidZoneFare(data) {
+      return (
+        (data.zone == 'veguita' && data.baseFare == 25) ||
+        (data.zone == 'belen' && data.baseFare == 55) ||
+        (data.zone == 'albuquerque' && data.baseFare == 120)
+      )
+      && data.passengers is int && data.passengers >= 1 && data.passengers <= 6
+      && data.extraPassengerFee == (data.passengers - 1) * 5
+      && data.tipAmount is number && data.tipAmount >= 0 && data.tipAmount <= 500
+      && data.totalFare is number
+      && math.abs(data.totalFare - (data.baseFare + data.extraPassengerFee + data.tipAmount)) < 0.01;
+    }
+
+    function isValidRide(data) {
+      return data.keys().hasAll(['rideId', 'riderId', 'riderName', 'serviceType', 'zone', 'pickupAddress', 'pickupLat', 'pickupLng', 'dropoffAddress', 'dropoffLat', 'dropoffLng', 'passengers', 'baseFare', 'extraPassengerFee', 'tipAmount', 'totalFare', 'paymentMethod', 'depositAmount', 'paymentStatus', 'status', 'rated', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'rideId', 'riderId', 'riderName', 'riderPhotoUrl', 'driverId', 'driverName',
+          'serviceType', 'zone', 'pickupAddress', 'pickupLat', 'pickupLng',
+          'dropoffAddress', 'dropoffLat', 'dropoffLng', 'passengers', 'baseFare',
+          'extraPassengerFee', 'tipAmount', 'totalFare', 'paymentMethod',
+          'depositAmount', 'paymentStatus', 'paymentReference', 'scheduledFor',
+          'status', 'driverLat', 'driverLng', 'rated', 'splitEnabled',
+          'splitCode', 'splitCount', 'perPersonShare',
+          'refundStatus', 'refundAmount', 'refundReason', 'refundReference', 'refundedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.rideId)
+        && isValidId(data.riderId)
+        && data.riderName is string && data.riderName.size() >= 1 && data.riderName.size() <= 120
+        && (!('riderPhotoUrl' in data) || isSafeImageOrUrl(data.riderPhotoUrl))
+        && (!('driverId' in data) || (data.driverId is string && data.driverId.size() <= 128))
+        && (!('driverName' in data) || (data.driverName is string && data.driverName.size() <= 120))
+        && data.serviceType in ['ride', 'delivery']
+        && data.zone in ['veguita', 'belen', 'albuquerque']
+        && data.pickupAddress is string && data.pickupAddress.size() >= 2 && data.pickupAddress.size() <= 240
+        && data.pickupLat is number && data.pickupLat >= -90 && data.pickupLat <= 90
+        && data.pickupLng is number && data.pickupLng >= -180 && data.pickupLng <= 180
+        && data.dropoffAddress is string && data.dropoffAddress.size() >= 2 && data.dropoffAddress.size() <= 240
+        && data.dropoffLat is number && data.dropoffLat >= -90 && data.dropoffLat <= 90
+        && data.dropoffLng is number && data.dropoffLng >= -180 && data.dropoffLng <= 180
+        && isValidZoneFare(data)
+        && data.paymentMethod in ['paypal', 'cashapp', 'cash_stripe_deposit', 'stripe_card', 'stripe_recurring']
+        && data.depositAmount is number && data.depositAmount >= 0 && data.depositAmount <= 500
+        && data.paymentStatus in ['pending', 'deposit_secured', 'paid']
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 200))
+        && (!('scheduledFor' in data) || (data.scheduledFor is string && data.scheduledFor.size() <= 64))
+        && data.status in ['requested', 'accepted', 'en_route', 'arrived', 'in_progress', 'completed', 'cancelled']
+        && (!('driverLat' in data) || (data.driverLat is number && data.driverLat >= -90 && data.driverLat <= 90))
+        && (!('driverLng' in data) || (data.driverLng is number && data.driverLng >= -180 && data.driverLng <= 180))
+        && data.rated is bool
+        && (!('splitEnabled' in data) || data.splitEnabled is bool)
+        && (!('splitCode' in data) || (data.splitCode is string && data.splitCode.size() >= 6 && data.splitCode.size() <= 32 && data.splitCode.matches('^[a-zA-Z0-9_\\-]+$')))
+        && (!('splitCount' in data) || (data.splitCount is int && data.splitCount >= 2 && data.splitCount <= 6))
+        && (!('perPersonShare' in data) || (data.perPersonShare is number && data.perPersonShare >= 1 && data.perPersonShare <= 1000))
+        && (!('refundStatus' in data) || data.refundStatus in ['none', 'requested', 'refunded', 'partial_refunded', 'declined'])
+        && (!('refundAmount' in data) || (data.refundAmount is number && data.refundAmount >= 0 && data.refundAmount <= data.totalFare))
+        && (!('refundReason' in data) || (data.refundReason is string && data.refundReason.size() <= 400))
+        && (!('refundReference' in data) || (data.refundReference is string && data.refundReference.size() <= 200))
+        && (!('refundedAt' in data) || (data.refundedAt is string && data.refundedAt.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRefundRecord(data) {
+      return data.keys().hasAll(['refundId', 'rideId', 'riderId', 'riderName', 'amountRequested', 'amountRefunded', 'paymentMethod', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['refundId', 'rideId', 'riderId', 'riderName', 'amountRequested', 'amountRefunded', 'paymentMethod', 'reason', 'status', 'refundReference', 'processedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.refundId)
+        && isValidId(data.rideId)
+        && isValidId(data.riderId)
+        && data.riderName is string && data.riderName.size() >= 1 && data.riderName.size() <= 120
+        && data.amountRequested is number && data.amountRequested >= 0 && data.amountRequested <= 1000
+        && data.amountRefunded is number && data.amountRefunded >= 0 && data.amountRefunded <= 1000
+        && data.paymentMethod in ['paypal', 'cashapp', 'cash_stripe_deposit', 'stripe_card', 'stripe_recurring']
+        && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 400
+        && data.status in ['requested', 'refunded', 'partial_refunded', 'declined']
+        && (!('refundReference' in data) || (data.refundReference is string && data.refundReference.size() <= 200))
+        && (!('processedBy' in data) || (data.processedBy is string && data.processedBy.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSplitInvite(data) {
+      return data.keys().hasAll(['splitCode', 'rideId', 'organizerId', 'organizerName', 'zone', 'pickupAddress', 'dropoffAddress', 'passengers', 'splitCount', 'totalFare', 'perPersonShare', 'joinedCount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['splitCode', 'rideId', 'organizerId', 'organizerName', 'zone', 'pickupAddress', 'dropoffAddress', 'passengers', 'splitCount', 'totalFare', 'perPersonShare', 'joinedCount', 'status', 'createdAt', 'updatedAt'])
+        && data.splitCode is string && data.splitCode.size() >= 6 && data.splitCode.size() <= 32 && data.splitCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.rideId)
+        && isValidId(data.organizerId)
+        && data.organizerName is string && data.organizerName.size() >= 1 && data.organizerName.size() <= 120
+        && data.zone in ['veguita', 'belen', 'albuquerque']
+        && data.pickupAddress is string && data.pickupAddress.size() >= 2 && data.pickupAddress.size() <= 240
+        && data.dropoffAddress is string && data.dropoffAddress.size() >= 2 && data.dropoffAddress.size() <= 240
+        && data.passengers is int && data.passengers >= 1 && data.passengers <= 6
+        && data.splitCount is int && data.splitCount >= 2 && data.splitCount <= 6
+        && data.totalFare is number && data.totalFare >= 25 && data.totalFare <= 1000
+        && data.perPersonShare is number && data.perPersonShare >= 1 && data.perPersonShare <= 1000
+        && data.joinedCount is int && data.joinedCount >= 1 && data.joinedCount <= data.splitCount
+        && data.status in ['active', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSplitShare(data) {
+      return data.keys().hasAll(['shareId', 'rideId', 'splitCode', 'organizerId', 'userId', 'riderName', 'amountOwed', 'paymentMethod', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['shareId', 'rideId', 'splitCode', 'organizerId', 'userId', 'riderName', 'amountOwed', 'paymentMethod', 'paymentStatus', 'paymentReference', 'createdAt', 'updatedAt'])
+        && isValidId(data.shareId)
+        && isValidId(data.rideId)
+        && data.splitCode is string && data.splitCode.size() >= 6 && data.splitCode.size() <= 32 && data.splitCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.organizerId)
+        && isValidId(data.userId)
+        && data.riderName is string && data.riderName.size() >= 1 && data.riderName.size() <= 120
+        && data.amountOwed is number && data.amountOwed >= 1 && data.amountOwed <= 1000
+        && data.paymentMethod in ['paypal', 'cashapp', 'cash_stripe_deposit', 'stripe_card', 'stripe_recurring']
+        && data.paymentStatus in ['pending', 'paid']
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEncryptedMessage(data) {
+      return data.keys().hasAll(['messageId', 'rideId', 'senderId', 'senderName', 'ciphertext', 'iv', 'ttlSeconds', 'expiresAtMs', 'createdAt'])
+        && data.keys().hasOnly(['messageId', 'rideId', 'senderId', 'senderName', 'ciphertext', 'iv', 'ttlSeconds', 'expiresAtMs', 'createdAt'])
+        && isValidId(data.messageId)
+        && isValidId(data.rideId)
+        && isValidId(data.senderId)
+        && data.senderId == request.auth.uid
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && data.ciphertext is string && data.ciphertext.size() >= 4 && data.ciphertext.size() <= 4000
+        && data.iv is string && data.iv.size() >= 4 && data.iv.size() <= 128
+        && data.ttlSeconds is int && data.ttlSeconds >= 15 && data.ttlSeconds <= 86400
+        && data.expiresAtMs is int && data.expiresAtMs > 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDriverRating(data) {
+      return data.keys().hasAll(['ratingId', 'rideId', 'riderId', 'driverId', 'stars', 'tags', 'extraTipAmount', 'createdAt'])
+        && data.keys().hasOnly(['ratingId', 'rideId', 'riderId', 'driverId', 'stars', 'tags', 'comment', 'extraTipAmount', 'createdAt'])
+        && isValidId(data.ratingId)
+        && isValidId(data.rideId)
+        && isValidId(data.riderId)
+        && data.riderId == request.auth.uid
+        && isValidId(data.driverId)
+        && data.stars is int && data.stars >= 1 && data.stars <= 5
+        && data.tags is list && data.tags.size() <= 8
+        && (data.tags.size() == 0 || data.tags[0] is string)
+        && (!('comment' in data) || (data.comment is string && data.comment.size() <= 500))
+        && data.extraTipAmount is number && data.extraTipAmount >= 0 && data.extraTipAmount <= 500
+        && data.createdAt is timestamp;
+    }
+
+    // 1. Private User Profiles (PII isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        isAdmin() || (
+          isOwner(userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'phone', 'phoneVerified', 'phoneVerifiedAt',
+            'tosAccepted', 'tosVersion', 'tosAcceptedAt', 'preferredPayment', 'role', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Public Driver Directory
+    match /drivers/{driverId} {
+      allow get: if isValidId(driverId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(driverId) && (isOwner(driverId) || isAdmin())
+        && isValidDriverProfile(incoming())
+        && incoming().driverId == driverId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(driverId) && isValidDriverProfile(incoming()) && (
+        isAdmin() || (
+          isOwner(driverId)
+          && incoming().driverId == existing().driverId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'vehicleModel', 'vehiclePlate', 'avatarUrl', 'homeZone', 'isOnline', 'currentLat', 'currentLng', 'updatedAt'])
+        ) || (
+          isVerified()
+          && incoming().driverId == existing().driverId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['ratingAvg', 'ratingCount', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(driverId) && isAdmin();
+    }
+
+    // 3. Driver Schedules
+    match /driverSchedules/{scheduleId} {
+      allow get: if isValidId(scheduleId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(scheduleId) && isVerified()
+        && isValidDriverSchedule(incoming())
+        && incoming().scheduleId == scheduleId
+        && incoming().driverId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(scheduleId) && isValidDriverSchedule(incoming()) && (
+        isAdmin() || (
+          isVerified()
+          && existing().driverId == request.auth.uid
+          && incoming().driverId == existing().driverId
+          && incoming().scheduleId == existing().scheduleId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['zone', 'dateStr', 'startTime', 'endTime', 'seatsAvailable', 'isRecurring', 'status', 'notes', 'updatedAt'])
+        ) || (
+          isVerified()
+          && existing().status == 'open'
+          && incoming().status == 'booked'
+          && incoming().driverId == existing().driverId
+          && incoming().scheduleId == existing().scheduleId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'seatsAvailable', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(scheduleId) && (isAdmin() || (isVerified() && existing().driverId == request.auth.uid));
+    }
+
+    // 4. Rides & Deliveries
+    match /rides/{rideId} {
+      allow get: if isValidId(rideId) && isSignedIn() && (
+        existing().riderId == request.auth.uid ||
+        existing().driverId == request.auth.uid ||
+        existing().status == 'requested' ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.riderId == request.auth.uid ||
+        resource.data.driverId == request.auth.uid ||
+        resource.data.status == 'requested' ||
+        isAdmin()
+      );
+      allow create: if isValidId(rideId) && isVerified()
+        && isValidRide(incoming())
+        && incoming().rideId == rideId
+        && incoming().riderId == request.auth.uid
+        && incoming().status == 'requested'
+        && incoming().rated == false
+        && (!('refundStatus' in incoming()) || incoming().refundStatus == 'none')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(rideId) && isVerified() && isValidRide(incoming())
+        && incoming().rideId == existing().rideId
+        && incoming().riderId == existing().riderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          // Action 1: Driver accepts a requested ride
+          (
+            existing().status == 'requested'
+            && incoming().status == 'accepted'
+            && incoming().driverId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['driverId', 'driverName', 'driverLat', 'driverLng', 'status', 'updatedAt'])
+          ) ||
+          // Action 2: Assigned driver updates live GPS & active trip status (non-terminal)
+          (
+            existing().driverId == request.auth.uid
+            && existing().status in ['accepted', 'en_route', 'arrived', 'in_progress']
+            && incoming().status in ['accepted', 'en_route', 'arrived', 'in_progress', 'completed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'driverLat', 'driverLng', 'paymentStatus', 'updatedAt'])
+          ) ||
+          // Action 3: Rider cancels before trip starts or updates payment reference / tip
+          (
+            existing().riderId == request.auth.uid
+            && existing().status in ['requested', 'accepted', 'en_route', 'arrived']
+            && (incoming().status == existing().status || incoming().status == 'cancelled')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'paymentReference', 'tipAmount', 'totalFare', 'updatedAt'])
+          ) ||
+          // Action 4: Rider rates & leaves post-trip tip after completion (terminal state preserved)
+          (
+            existing().riderId == request.auth.uid
+            && existing().status == 'completed'
+            && incoming().status == 'completed'
+            && existing().rated == false
+            && incoming().rated == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['rated', 'tipAmount', 'totalFare', 'updatedAt'])
+          ) ||
+          // Action 5: Rider requests a refund for an issue on their ride
+          (
+            existing().riderId == request.auth.uid
+            && (!('refundStatus' in existing()) || existing().refundStatus == 'none')
+            && incoming().refundStatus == 'requested'
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['refundStatus', 'refundReason', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(rideId) && isAdmin();
+
+      // 5. Encrypted Expiring Messages (Master Gate on parent ride)
+      match /messages/{messageId} {
+        function parentRide() {
+          return get(/databases/$(database)/documents/rides/$(rideId)).data;
+        }
+        function isRideParticipant() {
+          return isVerified() && exists(/databases/$(database)/documents/rides/$(rideId)) && (
+            parentRide().riderId == request.auth.uid ||
+            parentRide().driverId == request.auth.uid
+          );
+        }
+
+        allow get: if isValidId(rideId) && isValidId(messageId) && (isRideParticipant() || isAdmin());
+        allow list: if isValidId(rideId) && (isRideParticipant() || isAdmin());
+        allow create: if isValidId(rideId) && isValidId(messageId)
+          && isValidEncryptedMessage(incoming())
+          && incoming().messageId == messageId
+          && incoming().rideId == rideId
+          && incoming().createdAt == request.time
+          && (isRideParticipant() || isAdmin());
+        allow update: if false;
+        allow delete: if isValidId(rideId) && isValidId(messageId) && (
+          isAdmin() ||
+          (isVerified() && existing().senderId == request.auth.uid) ||
+          isRideParticipant()
+        );
+      }
+
+      // 5b. Split Fare Individual Shares
+      match /splitShares/{shareId} {
+        allow get: if isValidId(rideId) && isValidId(shareId) && isVerified() && (
+          existing().userId == request.auth.uid ||
+          existing().organizerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isValidId(rideId) && isVerified() && (
+          resource.data.userId == request.auth.uid ||
+          resource.data.organizerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow create: if isValidId(rideId) && isValidId(shareId) && isVerified()
+          && shareId == request.auth.uid
+          && isValidSplitShare(incoming())
+          && incoming().shareId == shareId
+          && incoming().rideId == rideId
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/splitInvites/$(incoming().splitCode));
+        allow update: if isValidId(rideId) && isValidId(shareId) && isVerified()
+          && isValidSplitShare(incoming())
+          && existing().userId == request.auth.uid
+          && incoming().userId == existing().userId
+          && incoming().shareId == existing().shareId
+          && incoming().rideId == existing().rideId
+          && incoming().splitCode == existing().splitCode
+          && incoming().organizerId == existing().organizerId
+          && incoming().amountOwed == existing().amountOwed
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentStatus', 'paymentReference', 'updatedAt']);
+        allow delete: if isValidId(rideId) && isValidId(shareId) && isAdmin();
+      }
+    }
+
+    // 5c. Split Fare Invite Links (unguessable splitCode; no list queries)
+    match /splitInvites/{splitCode} {
+      allow get: if isValidId(splitCode) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(splitCode) && isVerified()
+        && isValidSplitInvite(incoming())
+        && incoming().splitCode == splitCode
+        && incoming().organizerId == request.auth.uid
+        && incoming().joinedCount == 1
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/rides/$(incoming().rideId));
+      allow update: if isValidId(splitCode) && isVerified()
+        && isValidSplitInvite(incoming())
+        && incoming().splitCode == existing().splitCode
+        && incoming().rideId == existing().rideId
+        && incoming().organizerId == existing().organizerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().organizerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) || (
+            existing().status == 'active'
+            && incoming().status == 'active'
+            && incoming().joinedCount == existing().joinedCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['joinedCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(splitCode) && (isAdmin() || (isVerified() && existing().organizerId == request.auth.uid));
+    }
+
+    // 6. Driver Ratings
+    match /ratings/{ratingId} {
+      allow get: if isValidId(ratingId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(ratingId) && isVerified()
+        && isValidDriverRating(incoming())
+        && incoming().ratingId == ratingId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/rides/$(incoming().rideId))
+        && get(/databases/$(database)/documents/rides/$(incoming().rideId)).data.riderId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(ratingId) && isAdmin();
+    }
+
+    // 7. Passenger Refund Audit Records
+    match /refunds/{refundId} {
+      allow get: if isValidId(refundId) && isVerified() && (
+        existing().riderId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        resource.data.riderId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(refundId) && isVerified()
+        && isValidRefundRecord(incoming())
+        && incoming().refundId == refundId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/rides/$(incoming().rideId))
+        && (
+          (isAdmin() && incoming().status in ['refunded', 'partial_refunded', 'declined']) ||
+          (
+            get(/databases/$(database)/documents/rides/$(incoming().rideId)).data.riderId == request.auth.uid
+            && incoming().riderId == request.auth.uid
+            && incoming().status == 'requested'
+            && incoming().amountRefunded == 0
+          )
+        );
+      allow update: if isValidId(refundId) && isAdmin()
+        && isValidRefundRecord(incoming())
+        && incoming().refundId == existing().refundId
+        && incoming().rideId == existing().rideId
+        && incoming().riderId == existing().riderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(refundId) && isAdmin();
+    }
+
+    // 8. Admin lookup collection
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list, write: if false;
+    }
+  }
+}
